@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, KeepAlive, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { api } from './api'
 
@@ -85,7 +85,22 @@ const navigation = [
   { path: '/master-data', label: '基础数据', icon: '▦' },
 ]
 
+const navigationMemory = ref({})
+try {
+  const stored = JSON.parse(
+    window.sessionStorage.getItem('agv-navigation-memory') || '{}',
+  )
+  navigationMemory.value = stored && typeof stored === 'object' ? stored : {}
+} catch {
+  navigationMemory.value = {}
+}
+
+function navigationTarget(item) {
+  return navigationMemory.value[item.path] || item.path
+}
+
 const currentTitle = computed(() => {
+  if (route.path === '/vision' && route.query.step === 'result') return '检测结果'
   if (route.path === '/equipment' && route.query.step === 'result') return '诊断结果'
   if (route.path === '/forecast' && route.query.step === 'routes') return '路线配置'
   if (route.path === '/forecast' && route.query.step === 'result') return '预测结果'
@@ -112,6 +127,7 @@ const ROUTE_EN = {
   'master-data': 'Master Data',
 }
 const currentEn = computed(() => {
+  if (route.path === '/vision' && route.query.step === 'result') return 'Inspection Result'
   if (route.path === '/equipment' && route.query.step === 'result') return 'Diagnosis Result'
   if (route.path === '/forecast' && route.query.step === 'routes') return 'Route Configuration'
   if (route.path === '/forecast' && route.query.step === 'result') return 'Forecast Result'
@@ -139,6 +155,20 @@ const currentSectionTab = computed(() =>
     return tab.step === activeStep
   }))
 const currentGroup = computed(() => currentNavItem.value?.label || '业务中心')
+
+watch(
+  [() => route.fullPath, currentNavItem],
+  ([fullPath, item]) => {
+    if (!item) return
+    navigationMemory.value = { ...navigationMemory.value, [item.path]: fullPath }
+    try {
+      window.sessionStorage.setItem('agv-navigation-memory', JSON.stringify(navigationMemory.value))
+    } catch {
+      // The current in-memory navigation position still works when storage is unavailable.
+    }
+  },
+  { immediate: true },
+)
 
 function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
@@ -262,7 +292,7 @@ onUnmounted(() => {
           <RouterLink
             v-for="item in navigation"
             :key="item.path"
-            :to="item.path"
+            :to="navigationTarget(item)"
             class="nav-item"
             :class="{ active: currentNavItem?.path === item.path }"
             :title="item.label"
@@ -313,7 +343,16 @@ onUnmounted(() => {
         </div>
 
         <RouterView v-slot="{ Component }">
-          <component :is="Component" v-bind="sharedProps" @refresh="loadAll(true)" @notify="handleNotify" />
+          <KeepAlive>
+            <component
+              :is="Component"
+              v-if="Component"
+              :key="route.name"
+              v-bind="sharedProps"
+              @refresh="loadAll(true)"
+              @notify="handleNotify"
+            />
+          </KeepAlive>
         </RouterView>
       </main>
     </div>
